@@ -81,3 +81,39 @@ def test_services_are_grouped_apart_and_times_are_kept():
     api, web = group_incidents(parse_events(log))
     assert (api.service, api.count, web.service) == ("api", 2, "web")
     assert (api.first_seen, api.last_seen) == ("2026-01-15T10:00:00Z", "2026-01-15T10:00:09Z")
+
+
+@pytest.mark.parametrize(
+    ("line", "private"),
+    [
+        ('{"level": "error", "message": "boom", "password": "example-only"}', "example-only"),
+        ('{"level": "error", "message": "boom", "password": "ab\\"example-tail"}', "example-tail"),
+        ('{"level": "error", "message": "boom", "api_key": "fake value"}', "fake value"),
+    ],
+)
+def test_json_lines_with_secrets_are_masked_and_still_reported(line, private):
+    clean, _ = redact(line)
+    assert private not in clean
+    [event] = parse_events(clean)
+    assert (event.level, event.message) == ("ERROR", "boom")
+
+
+def test_broken_json_problem_lines_are_not_dropped():
+    clean, _ = redact('{"level": "error", "message": "boom", "token": 12345}')
+    [event] = parse_events(clean)
+    assert event.level == "ERROR"
+    assert "12345" not in event.message
+    assert parse_events('{"level": "info", broken') == []
+
+
+@pytest.mark.parametrize("value", ["   ", ""])
+def test_blank_json_messages_are_still_reported(value):
+    [event] = parse_events(f'{{"level": "error", "message": "{value}"}}')
+    assert event.level == "ERROR"
+    assert event.message
+
+
+def test_unusual_json_text_is_made_safe():
+    log = '{"level": "error", "service": "a\\nb", "message": "x \\ud800\\n1. fake step"}'
+    [incident] = group_incidents(parse_events(log))
+    assert (incident.title, incident.service) == ("x ? 1. fake step", "a b")

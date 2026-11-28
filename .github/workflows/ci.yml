@@ -20,5 +20,30 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: ruff format --check .
-      - run: vulture app ui evals --min-confidence 80
+      - run: vulture app ui evals scripts --min-confidence 80
       - run: pytest -q
+      - run: python -m evals.classifier_eval
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t incident-suite .
+      - name: Refuse to start without an access key
+        run: |
+          code=0
+          timeout 120 docker run --rm incident-suite || code=$?
+          test "$code" -eq 1
+      - name: Start with a throwaway key and check both processes
+        run: |
+          docker run -d --name suite -p 8501:8501 \
+            -e APP_ACCESS_KEY=ci-only-throwaway-key incident-suite
+          for attempt in $(seq 1 60); do
+            curl -fs http://127.0.0.1:8501/_stcore/health && break
+            sleep 2
+          done
+          curl -fs http://127.0.0.1:8501/_stcore/health
+          docker exec suite python -c "import httpx; r = httpx.post('http://127.0.0.1:8000/analyses', json={'content': 'CRITICAL no space left on device'}, headers={'X-Access-Key': 'ci-only-throwaway-key'}, timeout=60); r.raise_for_status(); assert r.json()['sources'], r.json()['warnings']"
+      - if: always()
+        run: docker logs suite || true

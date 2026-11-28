@@ -14,26 +14,33 @@ Streamlit UI -> FastAPI -> mask log -> LangGraph
 | `app/schemas/models.py` | Shared data formats |
 | `app/security/redact.py` | Masking |
 | `app/security/risk.py` | Flags risky suggested steps |
+| `app/security/access.py` | Access key and usage limit |
 | `app/ingest/parser.py` | Log parsing and grouping |
 | `app/rag/index.py` | Runbook chunks, local embeddings and LanceDB search |
 | `runbooks/` | Sample runbooks, one chunk per `##` section |
-| `evals/` | Runbook search cases and scoring script |
+| `evals/` | Classifier and runbook search cases with scoring scripts |
 | `app/agents/llm.py` | Model setup, safe prompt format and checked replies |
 | `app/agents/classifier.py` | Classifier agent, with keyword rules as fallback |
 | `app/agents/remediation.py` | Remediation agent, with fixed advice as fallback |
 | `app/agents/cookbook.py` | Checklist (no model) |
 | `app/integrations/` | JIRA and Slack clients, with simulation when not set up |
 | `app/graph/workflow.py` | Workflow and approval pause |
+| `app/graph/trace.py` | Records what each step did |
 | `app/api/main.py` | HTTP endpoints |
 | `ui/streamlit_app.py` | User interface |
+| `scripts/start.py`, `Dockerfile`, `render.yaml` | One-container deployment |
 
 ## API
 | Method and path | Purpose |
 |---|---|
-| `GET /health` | Health check |
+| `GET /health` | Health check, always open |
+| `GET /session` | Check an access key |
 | `POST /analyses` | Send `{"content": "..."}` and get a report |
 | `GET /analyses/{id}` | Read a report |
 | `POST /analyses/{id}/decision` | Send `{"approved": true}` or `false`, once |
+
+When `APP_ACCESS_KEY` is set, every route except `/health` needs it in the `X-Access-Key` header
+(the API's generated docs pages stay readable). `POST /analyses` returns 429 above the usage limit.
 
 If the report lists `risks`, approving also needs `"risks_acknowledged": true`.
 
@@ -69,5 +76,10 @@ If the report lists `risks`, approving also needs `"risks_acknowledged": true`.
   not to follow instructions in it. This lowers the risk of prompt injection but cannot remove it.
 - **Cost limits.** One request per agent covers at most 20 incidents, most severe first, with a
   capped reply length. `OPENROUTER_FAST_MODEL` can route classification to a cheaper model.
+- **Traceable.** Each node is wrapped to add one entry to the run's trace: the agent, what it
+  did and how long it took.
+- **Public UI, private API.** In the container only the UI listens publicly. The UI sends the
+  user's access key to the API, which makes the check, so the UI cannot skip it.
+- **Bounded memory.** Only the newest 200 analyses are kept, including their checkpoints.
 - **No retries.** Each request has a 30-second timeout setting. The OpenRouter SDK's default
   retries are turned off in `app/agents/llm.py`, because they can last up to an hour.

@@ -10,6 +10,10 @@ API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 SAMPLE_LOG = Path(__file__).parent.parent / "samples" / "incident.log"
 # Matches the API's limit, so that an oversized file is refused with a clear message.
 MAX_LOG_CHARS = 1_000_000
+# A log with thousands of different errors would otherwise freeze the page.
+MAX_FIX_BLOCKS = 25
+MAX_CHECKLIST_LINES = 100
+SEVERITY_ORDER = ["critical", "high", "medium", "low"]
 
 
 def auth_headers() -> dict:
@@ -68,7 +72,13 @@ def show_fixes(report: dict) -> None:
     sources = {section["ref"]: section for section in report["sources"]}
     if sources:
         st.caption("A cited runbook section can be the wrong match. Compare it with the incident.")
-    for incident in report["incidents"]:
+    ranked = sorted(report["incidents"], key=lambda i: SEVERITY_ORDER.index(i["severity"]))
+    if len(ranked) > MAX_FIX_BLOCKS:
+        st.caption(
+            f"Showing the {MAX_FIX_BLOCKS} most severe of {len(ranked)}. "
+            "The downloaded checklist has every step."
+        )
+    for incident in ranked[:MAX_FIX_BLOCKS]:
         fix = fixes[incident["id"]]
         with st.expander(f"Fix {incident['severity']}: {incident['category']} ({incident['id']})"):
             # st.text shows log and model output as plain text, never as markdown or HTML.
@@ -94,7 +104,8 @@ def show_trace(trace: list[dict]) -> None:
             {
                 "agent": entry["agent"],
                 "what it did": entry["summary"],
-                "time (ms)": entry["duration_ms"],
+                # Text, so that the reviewer's row can be blank instead of "nan".
+                "time (ms)": "-" if entry["duration_ms"] is None else str(entry["duration_ms"]),
             }
             for entry in trace
         ],
@@ -121,8 +132,9 @@ def show_report(report: dict) -> None:
     show_fixes(report)
 
     st.subheader("Checklist")
-    for step in report["checklist"]:
-        st.text(f"- {step}")
+    st.text("\n".join(f"- {step}" for step in report["checklist"][:MAX_CHECKLIST_LINES]))
+    if len(report["checklist"]) > MAX_CHECKLIST_LINES:
+        st.caption(f"Showing {MAX_CHECKLIST_LINES} steps. Download the checklist to see all.")
     from_model = sum(item["generated_by"] == "llm" for item in report["remediations"])
     st.caption(
         f"Fixes written by the model: {from_model} of {len(report['remediations'])}. "

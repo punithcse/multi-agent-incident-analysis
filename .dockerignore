@@ -1,0 +1,12 @@
+# Allow only what the Dockerfile copies. Everything else, including .env, stays out.
+*
+!requirements.txt
+!.streamlit/config.toml
+!app
+!runbooks
+!samples
+!scripts
+!ui
+**/__pycache__
+**/.env*
+**/secrets.toml

@@ -1,0 +1,31 @@
+# Render Blueprint. Render asks for each "sync: false" value when the service is created.
+# Values are stored by Render and are never written to this file.
+services:
+  - type: web
+    name: incident-analysis-suite
+    runtime: docker
+    # This is a paid plan. The app needs more memory than 512 MB plans safely give.
+    # See "Deploy" in README.md, and check the price on Render before creating the service.
+    plan: standard
+    # Analyses and the usage limit are kept in memory, so run exactly one instance.
+    numInstances: 1
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: APP_ACCESS_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        sync: false
+      - key: OPENROUTER_FAST_MODEL
+        sync: false
+      - key: SLACK_WEBHOOK_URL
+        sync: false
+      - key: JIRA_BASE_URL
+        sync: false
+      - key: JIRA_EMAIL
+        sync: false
+      - key: JIRA_API_TOKEN
+        sync: false
+      - key: JIRA_PROJECT_KEY
+        sync: false

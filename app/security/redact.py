@@ -5,14 +5,22 @@ Pattern matching cannot catch every secret, so treat this as one layer of protec
 
 import re
 
+
+def _mask_value(match: re.Match) -> str:
+    # Keeping the quotes keeps a JSON line readable by the parser.
+    quote = match[3][0] if match[3][0] in "\"'" else ""
+    return f"{match[1]}{match[2]}{quote}[REDACTED]{quote}"
+
+
 _PATTERNS = [
     (re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 [REDACTED]"),
     (
         re.compile(
             r"(?i)\b([\w-]*(?:password|passwd|secret|token|api[_-]?key))"
-            r"([\"']?\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;&]+)"
+            # A quoted value may contain escaped quotes, as it does in JSON.
+            r"([\"']?\s*[=:]\s*)(\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|[^\s,;&]+)"
         ),
-        r"\1\2[REDACTED]",
+        _mask_value,
     ),
     (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@]+@"), r"\1[REDACTED]@"),
     (re.compile(r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b"), "[EMAIL]"),

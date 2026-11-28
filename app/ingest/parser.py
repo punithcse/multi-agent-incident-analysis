@@ -16,6 +16,10 @@ _TIMESTAMP = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]
 # "[payments] message" right after the level, or "service=payments" anywhere in the line.
 _BRACKET_SERVICE = re.compile(r"^\[([A-Za-z][\w.-]{0,63})\]\s*(.+)$")
 _KEY_SERVICE = re.compile(r"\b(?:service|app|component)=([\w.-]{1,64})")
+# For JSON-like lines that cannot be decoded, so that a problem is never dropped silently.
+_JSON_LEVEL = re.compile(
+    r'"(?:level|severity)"\s*:\s*"(critical|fatal|error|warning|warn)"', re.IGNORECASE
+)
 _PROBLEM_LEVELS = {
     "CRITICAL": "CRITICAL",
     "FATAL": "FATAL",
@@ -25,8 +29,19 @@ _PROBLEM_LEVELS = {
 }
 
 
+def _clean(value: object) -> str:
+    """Make a decoded JSON value safe to use, or return "" if there is no usable text.
+
+    Line breaks are removed, so that a value cannot fake extra lines in a ticket or alert.
+    Characters that cannot be encoded are replaced.
+    """
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.encode("utf-8", "replace").decode("utf-8").split())
+
+
 def _first_text(data: dict, *names: str) -> str | None:
-    return next((data[n] for n in names if isinstance(data.get(n), str) and data[n]), None)
+    return next((text for name in names if (text := _clean(data.get(name)))), None)
 
 
 def _mask(value: str | None) -> str | None:
@@ -51,7 +66,7 @@ def _parse_json(line: str, number: int) -> tuple[bool, LogEvent | None]:
     return True, LogEvent(
         line_number=number,
         level=_PROBLEM_LEVELS[level.upper()],
-        message=_mask(message.strip()),
+        message=_mask(message),
         timestamp=_mask(_first_text(data, "timestamp", "time", "ts", "@timestamp")),
         service=_mask(_first_text(data, "service", "app", "component")),
     )
@@ -60,7 +75,11 @@ def _parse_json(line: str, number: int) -> tuple[bool, LogEvent | None]:
 def _parse_text(line: str, number: int) -> LogEvent | None:
     match = _LEVEL.search(line)
     if not match:
-        return None
+        broken = _JSON_LEVEL.search(line) if line.lstrip().startswith("{") else None
+        if not broken:
+            return None
+        level = _PROBLEM_LEVELS[broken[1].upper()]
+        return LogEvent(line_number=number, level=level, message=line.strip())
     message = match[2].strip() or line.strip()
     service = None
     if bracket := _BRACKET_SERVICE.match(message):

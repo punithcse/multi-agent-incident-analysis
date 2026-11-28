@@ -1,0 +1,8 @@
+2026-01-15T10:00:01Z INFO  api service started
+2026-01-15T10:02:11Z WARN  database connection pool at 90 percent
+2026-01-15T10:03:42Z ERROR database connection timeout after 3000 ms
+2026-01-15T10:03:47Z ERROR database connection timeout after 3000 ms
+2026-01-15T10:05:02Z ERROR login failed for user jane.doe@example.com from 192.0.2.14
+2026-01-15T10:06:30Z ERROR request rejected, password=example-only
+2026-01-15T10:07:19Z CRITICAL write failed: no space left on device /var/log
+2026-01-15T10:08:00Z FATAL worker killed: out of memory

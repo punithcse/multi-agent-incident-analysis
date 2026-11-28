@@ -1,0 +1,29 @@
+{
+  "calibration": [
+    {"query": "database connection pool at 90 percent", "expected": "database.md > Connection pool nearly full"},
+    {"query": "database connection timeout after 3000 ms", "expected": "database.md > Connection timeouts"},
+    {"query": "login failed for user [EMAIL] from [IP]", "expected": "security.md > Repeated login failures"},
+    {"query": "request rejected, password=[REDACTED]", "expected": "security.md > Secret written to a log"},
+    {"query": "write failed: no space left on device /var/log", "expected": "storage.md > Disk volume full"},
+    {"query": "worker killed: out of memory", "expected": "memory.md > Process killed for running out of memory"},
+    {"query": "upstream returned 503 service unavailable", "expected": "network.md > Upstream service unreachable"},
+    {"query": "SSL certificate has expired", "expected": "network.md > Certificate error"},
+    {"query": "disk usage at 85% on /data", "expected": "storage.md > Disk volume nearly full"},
+    {"query": "payment amount does not match invoice total", "expected": null},
+    {"query": "failed to render PDF template", "expected": null},
+    {"query": "feature flag 'new-checkout' not found", "expected": null},
+    {"query": "user avatar image has unsupported format", "expected": null}
+  ],
+  "held_out": [
+    {"query": "could not acquire connection from pool, 40 requests waiting", "expected": "database.md > Connection pool nearly full"},
+    {"query": "timed out connecting to postgres primary", "expected": "database.md > Connection timeouts"},
+    {"query": "container terminated with reason OOMKilled", "expected": "memory.md > Process killed for running out of memory"},
+    {"query": "ENOSPC: cannot write checkpoint file", "expected": "storage.md > Disk volume full"},
+    {"query": "5 invalid password attempts for account admin", "expected": "security.md > Repeated login failures"},
+    {"query": "connect ECONNREFUSED while calling inventory service", "expected": "network.md > Upstream service unreachable"},
+    {"query": "x509: certificate signed by unknown authority", "expected": "network.md > Certificate error"},
+    {"query": "currency conversion rate missing for order", "expected": null},
+    {"query": "email template variable first_name is undefined", "expected": null},
+    {"query": "scheduled report has no recipients", "expected": null}
+  ]
+}

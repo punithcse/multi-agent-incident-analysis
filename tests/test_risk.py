@@ -50,6 +50,8 @@ def test_read_only_checks_are_not_flagged(step):
 
 
 def test_flags_name_the_incident_and_step():
-    items = [Remediation(incident_id="a1", steps=["Check usage.", "Delete old files."])]
+    items = [
+        Remediation(incident_id="a1", steps=["Check usage.", "Delete old files."], rationale="why")
+    ]
     [flag] = find_risks(items)
     assert (flag.incident_id, flag.step, flag.reasons) == ("a1", "Delete old files.", [DELETE])

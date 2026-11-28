@@ -7,7 +7,8 @@ State holds plain dictionaries so that checkpoints stay easy to serialize.
 """
 
 from functools import partial
-from typing import TypedDict
+from operator import add
+from typing import Annotated, TypedDict
 
 from langchain_core.language_models import BaseChatModel
 from langgraph.checkpoint.memory import InMemorySaver
@@ -17,6 +18,7 @@ from langgraph.types import interrupt
 from app.agents.classifier import classify
 from app.agents.cookbook import build_checklist
 from app.agents.remediation import remediate
+from app.graph.trace import traced
 from app.ingest.parser import group_incidents, parse_events
 from app.integrations.jira import JiraClient, create_tickets
 from app.integrations.slack import SlackClient, send_summary
@@ -37,6 +39,8 @@ class State(TypedDict, total=False):
     approved: bool
     notifications: list[dict]
     warnings: list[str]
+    # Each node's entry is added to the list instead of replacing it.
+    trace: Annotated[list[dict], add]
 
 
 def _incidents(state: State) -> list[Incident]:
@@ -123,16 +127,20 @@ def build_graph(
     """Build the flow. Anything left out is replaced: models by rules, search by no
     sources, and JIRA or Slack by a simulation.
     """
+    nodes = {
+        "ingest": ingest,
+        "classify": partial(classify_node, llm=classifier_llm),
+        "retrieve": partial(retrieve_node, search=search),
+        "remediate": partial(remediate_node, llm=remediation_llm),
+        "safety_check": safety_check_node,
+        "cookbook": cookbook_node,
+        "approval": approval,
+        "jira": partial(jira_node, client=jira),
+        "slack": partial(slack_node, client=slack),
+    }
     graph = StateGraph(State)
-    graph.add_node("ingest", ingest)
-    graph.add_node("classify", partial(classify_node, llm=classifier_llm))
-    graph.add_node("retrieve", partial(retrieve_node, search=search))
-    graph.add_node("remediate", partial(remediate_node, llm=remediation_llm))
-    graph.add_node("safety_check", safety_check_node)
-    graph.add_node("cookbook", cookbook_node)
-    graph.add_node("approval", approval)
-    graph.add_node("jira", partial(jira_node, client=jira))
-    graph.add_node("slack", partial(slack_node, client=slack))
+    for name, node in nodes.items():
+        graph.add_node(name, traced(name, node))
 
     graph.add_edge(START, "ingest")
     graph.add_conditional_edges(

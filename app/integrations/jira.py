@@ -109,7 +109,10 @@ def create_tickets(
             )
             continue
         lines = [
+            f"Service: {incident.service or 'not in the log'}.",
             f"Category: {incident.category}. Seen {incident.count} time(s).",
+            f"First seen: {incident.first_seen or 'unknown'}. "
+            f"Last seen: {incident.last_seen or 'unknown'}.",
             f"Log line numbers: {', '.join(map(str, incident.line_numbers[:20]))}",
             f"Message: {incident.title}",
             *fix_lines(fixes[incident.id], risks),

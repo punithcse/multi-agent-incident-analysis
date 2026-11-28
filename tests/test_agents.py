@@ -109,3 +109,17 @@ def test_key_without_model_is_rejected(monkeypatch):
     monkeypatch.delenv("OPENROUTER_MODEL", raising=False)
     with pytest.raises(RuntimeError, match="OPENROUTER_MODEL"):
         load_models()
+
+
+def test_each_fix_has_a_reason():
+    incidents = incidents_from("ERROR first thing\nERROR second thing")
+    reply = FixBatch(
+        items=[
+            Fix(incident_id=incidents[0].id, steps=["Check."], rationale="The service is down."),
+            Fix(incident_id=incidents[1].id, steps=["Check."]),
+        ]
+    )
+    fixes, _ = remediate(incidents, FakeModel(reply), {})
+    assert [f.rationale for f in fixes] == ["The service is down.", "The model gave no reason."]
+    without_model, _ = remediate(incidents, None, {})
+    assert "No runbook section" in without_model[0].rationale

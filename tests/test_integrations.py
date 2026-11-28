@@ -96,7 +96,7 @@ def incident(key: str, severity=Severity.CRITICAL, title="disk full") -> Inciden
 
 
 def fixes_for(incidents, steps=("Check usage.",)) -> list[Remediation]:
-    return [Remediation(incident_id=i.id, steps=list(steps)) for i in incidents]
+    return [Remediation(incident_id=i.id, steps=list(steps), rationale="why") for i in incidents]
 
 
 def tickets(incidents, client, risks=()):

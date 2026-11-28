@@ -38,7 +38,7 @@ def load_models() -> tuple[BaseChatModel | None, BaseChatModel | None]:
             model=name,
             api_key=api_key,
             temperature=0,
-            max_tokens=4000,
+            max_tokens=8000,
             timeout=TIMEOUT_MS,
             max_retries=0,
         )
@@ -68,7 +68,13 @@ def ask[Reply: BaseModel](
 ) -> Reply:
     """Send all incidents in one request and return a reply that matches the schema."""
     data = [
-        {"incident_id": i.id, "level": i.level, "count": i.count, "message": i.title}
+        {
+            "incident_id": i.id,
+            "level": i.level,
+            "service": i.service,
+            "count": i.count,
+            "message": i.title,
+        }
         for i in incidents
     ]
     sections: dict[str, RunbookSection] = {}

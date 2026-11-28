@@ -29,7 +29,10 @@ def fix_lines(remediation: Remediation, risks: list[RiskFlag]) -> list[str]:
     """Turn a fix into plain lines that keep the source and any risk warnings."""
     risky = {flag.step for flag in risks if flag.incident_id == remediation.incident_id}
     origin = "an AI model" if remediation.generated_by == Source.LLM else "built-in rules"
-    lines = [f"Suggested by {origin}. Runbook cited: {remediation.runbook or 'none'}."]
+    lines = [
+        f"Suggested by {origin}. Runbook cited: {remediation.runbook or 'none'}.",
+        f"Why: {remediation.rationale}",
+    ]
     for number, step in enumerate(remediation.steps, start=1):
         marker = "RISKY, check first: " if step in risky else ""
         lines.append(f"{number}. {marker}{step}")

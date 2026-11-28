@@ -42,7 +42,8 @@ def build_message(
         lines.append(f"{len(risks)} suggested step(s) are marked risky. Check before running.")
     for incident in ranked[:MAX_LISTED]:
         lines.append("")
-        lines.append(f"[{incident.severity.upper()}] {incident.title} (x{incident.count})")
+        service = f"{incident.service}: " if incident.service else ""
+        lines.append(f"[{incident.severity.upper()}] {service}{incident.title} (x{incident.count})")
         if incident.id in links:
             lines.append(f"Ticket: {links[incident.id]}")
         lines.extend(fix_lines(fixes[incident.id], risks))

@@ -50,6 +50,8 @@ class LogEvent(BaseModel):
     line_number: int
     level: str
     message: str
+    timestamp: str | None = None
+    service: str | None = None
 
 
 class Incident(BaseModel):
@@ -60,6 +62,9 @@ class Incident(BaseModel):
     level: str
     count: int
     line_numbers: list[int]
+    service: str | None = None
+    first_seen: str | None = None
+    last_seen: str | None = None
     category: Category = Category.UNKNOWN
     severity: Severity = Severity.LOW
     classified_by: Source = Source.RULES
@@ -75,6 +80,8 @@ class RunbookSection(BaseModel):
 class Remediation(BaseModel):
     incident_id: str
     steps: list[str]
+    # Why these steps address the incident.
+    rationale: str
     runbook: str | None = None
     generated_by: Source = Source.RULES
 
@@ -104,6 +111,14 @@ class Notification(BaseModel):
     url: str | None = None
 
 
+class TraceEntry(BaseModel):
+    """What one agent did, so that a reviewer can follow the run."""
+
+    agent: str
+    summary: str
+    duration_ms: int | None = None
+
+
 class AnalyzeRequest(BaseModel):
     content: str = Field(min_length=1, max_length=MAX_LOG_CHARS)
 
@@ -128,3 +143,4 @@ class AnalysisReport(BaseModel):
     # Channels where approval sends real messages. Others are simulated.
     live_channels: list[str]
     warnings: list[str]
+    trace: list[TraceEntry]

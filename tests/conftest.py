@@ -4,6 +4,9 @@ import os
 # has keys set.
 for name in (
     "OPENROUTER_API_KEY",
+    "APP_ACCESS_KEY",
+    "REQUIRE_ACCESS_KEY",
+    "ANALYSES_PER_HOUR",
     "SLACK_WEBHOOK_URL",
     "JIRA_BASE_URL",
     "JIRA_EMAIL",

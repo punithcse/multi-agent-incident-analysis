@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from app.api import main
 from app.graph.workflow import build_graph
 from app.schemas.models import RunbookSection
+from app.security.access import RateLimiter
 
 DISK = RunbookSection(
     ref="storage.md > Disk volume full",
@@ -23,6 +24,7 @@ def fake_search(query: str) -> list[RunbookSection]:
 def graph(monkeypatch):
     graph = build_graph(search=fake_search)
     monkeypatch.setattr(main, "graph", graph)
+    monkeypatch.setattr(main, "limiter", RateLimiter(100))
     return graph
 
 
@@ -117,3 +119,25 @@ def test_bad_requests():
     assert client.post("/analyses", json={"content": ""}).status_code == 422
     assert client.get("/analyses/missing").status_code == 404
     assert decide("missing", True).status_code == 404
+
+
+def test_trace_shows_each_agent_in_order():
+    report = start()
+    assert [t["agent"] for t in report["trace"]] == [
+        "Log reader",
+        "Classifier agent",
+        "Runbook search",
+        "Remediation agent",
+        "Safety check",
+        "Cookbook agent",
+    ]
+    done = decide(report["analysis_id"], True).json()["trace"]
+    assert [t["agent"] for t in done[6:]] == ["Reviewer", "JIRA agent", "Notification agent"]
+    assert done[6]["duration_ms"] is None
+    assert done[7]["summary"] == "Results: 2 simulated."
+    assert done[8]["summary"] == "Results: 1 simulated."
+
+
+def test_rejection_is_the_last_trace_entry():
+    report = decide(start()["analysis_id"], False).json()
+    assert report["trace"][-1]["summary"] == "A person rejected them."

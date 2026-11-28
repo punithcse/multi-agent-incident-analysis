@@ -8,12 +8,48 @@ import streamlit as st
 
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
 SAMPLE_LOG = Path(__file__).parent.parent / "samples" / "incident.log"
+# Matches the API's limit, so that an oversized file is refused with a clear message.
+MAX_LOG_CHARS = 1_000_000
+
+
+def auth_headers() -> dict:
+    key = st.session_state.get("access_key", "")
+    return {"X-Access-Key": key} if key else {}
+
+
+def require_sign_in() -> None:
+    """Show only the sign-in form until the API accepts the access key."""
+    if st.session_state.get("signed_in"):
+        return
+    try:
+        response = httpx.get(f"{API_URL}/session", headers=auth_headers(), timeout=30)
+    except httpx.HTTPError as error:
+        st.error(f"Could not reach the API at {API_URL}: {type(error).__name__}")
+        st.stop()
+    if response.status_code == 200:
+        st.session_state.signed_in = True
+        return
+    if response.status_code != 401:
+        st.error(f"The API returned {response.status_code}.")
+        st.stop()
+
+    if "access_key" in st.session_state:
+        st.error("That access key was not accepted.")
+    with st.form("sign-in"):
+        key = st.text_input("Access key", type="password")
+        submitted = st.form_submit_button("Sign in")
+    if submitted:
+        if key and key.isascii():
+            st.session_state.access_key = key.strip()
+            st.rerun()
+        st.error("Enter the access key you were given.")
+    st.stop()
 
 
 def call_api(path: str, payload: dict) -> bool:
     """Store the returned report. Show an error and return False if the call fails."""
     try:
-        response = httpx.post(f"{API_URL}{path}", json=payload, timeout=120)
+        response = httpx.post(f"{API_URL}{path}", json=payload, headers=auth_headers(), timeout=120)
         response.raise_for_status()
     except httpx.HTTPStatusError as error:
         st.error(f"The API returned {error.response.status_code}: {error.response.text[:300]}")
@@ -25,17 +61,45 @@ def call_api(path: str, payload: dict) -> bool:
     return True
 
 
-def show_sources(report: dict) -> None:
-    st.subheader("Runbook sources")
-    titles = {item["id"]: item["title"] for item in report["incidents"]}
-    for fix in report["remediations"]:
-        st.text(f"{titles[fix['incident_id']]}\n  Cites: {fix['runbook'] or 'no runbook'}")
-    if report["sources"]:
-        st.caption("A cited section can be the wrong match. Compare it with the incident.")
-    for section in report["sources"]:
-        with st.expander(section["ref"]):
-            steps = "\n".join(f"{n}. {step}" for n, step in enumerate(section["steps"], 1))
-            st.text(f"{section['symptoms']}\n\n{steps}")
+def show_fixes(report: dict) -> None:
+    """One expandable block for each incident: what happened, why and what to do."""
+    st.subheader("Fixes and reasons")
+    fixes = {fix["incident_id"]: fix for fix in report["remediations"]}
+    sources = {section["ref"]: section for section in report["sources"]}
+    if sources:
+        st.caption("A cited runbook section can be the wrong match. Compare it with the incident.")
+    for incident in report["incidents"]:
+        fix = fixes[incident["id"]]
+        with st.expander(f"Fix {incident['severity']}: {incident['category']} ({incident['id']})"):
+            # st.text shows log and model output as plain text, never as markdown or HTML.
+            seen = f"{incident['first_seen'] or 'unknown'} to {incident['last_seen'] or 'unknown'}"
+            lines = ", ".join(map(str, incident["line_numbers"][:20]))
+            st.text(
+                f"{incident['title']}\nService: {incident['service'] or 'not in the log'}\n"
+                f"Seen: {seen}\nLog lines: {lines}"
+            )
+            st.text(f"Why: {fix['rationale']}")
+            st.text("\n".join(f"{n}. {step}" for n, step in enumerate(fix["steps"], 1)))
+            st.text(f"Written by: {fix['generated_by']} | Cites: {fix['runbook'] or 'no runbook'}")
+            if section := sources.get(fix["runbook"]):
+                steps = "\n".join(f"{n}. {step}" for n, step in enumerate(section["steps"], 1))
+                st.caption("Cited runbook section")
+                st.text(f"{section['symptoms']}\n\n{steps}")
+
+
+def show_trace(trace: list[dict]) -> None:
+    st.subheader("Agent trace")
+    st.dataframe(
+        [
+            {
+                "agent": entry["agent"],
+                "what it did": entry["summary"],
+                "time (ms)": entry["duration_ms"],
+            }
+            for entry in trace
+        ],
+        hide_index=True,
+    )
 
 
 def show_report(report: dict) -> None:
@@ -47,20 +111,14 @@ def show_report(report: dict) -> None:
         return
 
     st.subheader("Incidents")
-    st.dataframe(
-        [
-            {k: item[k] for k in ("severity", "category", "classified_by", "count", "title")}
-            for item in report["incidents"]
-        ],
-        hide_index=True,
-    )
+    columns = ("severity", "category", "service", "count", "first_seen", "classified_by", "title")
+    st.dataframe([{k: item[k] for k in columns} for item in report["incidents"]], hide_index=True)
     if report["risks"]:
         st.error(f"{len(report['risks'])} suggested step(s) could cause harm. Check them first.")
         for flag in report["risks"]:
-            # st.text shows model output as plain text, never as markdown or HTML.
             st.text(f"{', '.join(flag['reasons']).upper()}\n{flag['step']}")
 
-    show_sources(report)
+    show_fixes(report)
 
     st.subheader("Checklist")
     for step in report["checklist"]:
@@ -70,32 +128,43 @@ def show_report(report: dict) -> None:
         f"Fixes written by the model: {from_model} of {len(report['remediations'])}. "
         "Review every step before approving."
     )
+    st.download_button(
+        "Download checklist",
+        data="".join(f"- [ ] {step}\n" for step in report["checklist"]),
+        file_name=f"checklist-{report['analysis_id'][:8]}.md",
+        mime="text/markdown",
+    )
 
     if report["status"] == "awaiting_approval":
-        live = " and ".join(name.upper() for name in report["live_channels"])
-        if live:
-            st.warning(f"Approving sends real messages to {live}.")
-        else:
-            st.info("JIRA and Slack are not set up, so approving only simulates them.")
-        acknowledged = False
-        if report["risks"]:
-            # The key includes the analysis id, so a tick never carries over to a new one.
-            acknowledged = st.checkbox(
-                "I have reviewed the risky steps", key=f"ack-{report['analysis_id']}"
-            )
-        approve, reject = st.columns(2)
-        decision = None
-        blocked = bool(report["risks"]) and not acknowledged
-        if approve.button("Approve", type="primary", disabled=blocked):
-            decision = True
-        if reject.button("Reject"):
-            decision = False
-        path = f"/analyses/{report['analysis_id']}/decision"
-        payload = {"approved": decision, "risks_acknowledged": acknowledged}
-        if decision is not None and call_api(path, payload):
-            st.rerun()
+        show_decision(report)
 
     show_notifications(report["notifications"])
+    show_trace(report["trace"])
+
+
+def show_decision(report: dict) -> None:
+    live = " and ".join(name.upper() for name in report["live_channels"])
+    if live:
+        st.warning(f"Approving sends real messages to {live}.")
+    else:
+        st.info("JIRA and Slack are not set up, so approving only simulates them.")
+    acknowledged = False
+    if report["risks"]:
+        # The key includes the analysis id, so a tick never carries over to a new one.
+        acknowledged = st.checkbox(
+            "I have reviewed the risky steps", key=f"ack-{report['analysis_id']}"
+        )
+    approve, reject = st.columns(2)
+    decision = None
+    blocked = bool(report["risks"]) and not acknowledged
+    if approve.button("Approve", type="primary", disabled=blocked):
+        decision = True
+    if reject.button("Reject"):
+        decision = False
+    path = f"/analyses/{report['analysis_id']}/decision"
+    payload = {"approved": decision, "risks_acknowledged": acknowledged}
+    if decision is not None and call_api(path, payload):
+        st.rerun()
 
 
 def show_notifications(notifications: list[dict]) -> None:
@@ -115,6 +184,7 @@ def show_notifications(notifications: list[dict]) -> None:
 
 
 st.title("DevOps Incident Analysis Suite")
+require_sign_in()
 
 uploaded = st.file_uploader("Log file", type=["log", "txt"])
 use_sample = st.checkbox("Use the sample log")
@@ -125,7 +195,12 @@ if st.button("Analyze", disabled=not (uploaded or use_sample)):
     else:
         content = SAMPLE_LOG.read_text(encoding="utf-8")
     st.session_state.pop("report", None)
-    call_api("/analyses", {"content": content})
+    if not content.strip():
+        st.error("The file is empty.")
+    elif len(content) > MAX_LOG_CHARS:
+        st.error(f"The log is too large. The limit is {MAX_LOG_CHARS:,} characters.")
+    else:
+        call_api("/analyses", {"content": content})
 
 if "report" in st.session_state:
     show_report(st.session_state.report)

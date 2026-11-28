@@ -1,0 +1,10 @@
+[server]
+# Megabytes. The API accepts at most 1,000,000 characters.
+maxUploadSize = 5
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# Hides code and tracebacks from visitors when something fails.
+showErrorDetails = "none"

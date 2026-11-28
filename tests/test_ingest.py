@@ -33,3 +33,51 @@ def test_repeats_that_differ_by_numbers_are_grouped():
         ("ERROR", 2, [2, 3]),
         ("WARNING", 1, [4]),
     ]
+
+
+def test_fields_are_extracted_from_text_lines():
+    log = "2026-01-15T10:00:00Z ERROR [payments] card service timeout\nWARN slow service=search"
+    first, second = parse_events(log)
+    assert (first.timestamp, first.service) == ("2026-01-15T10:00:00Z", "payments")
+    assert first.message == "card service timeout"
+    assert (second.timestamp, second.service) == (None, "search")
+
+
+def test_json_lines_are_read_and_their_level_is_trusted():
+    log = "\n".join(
+        [
+            '{"time": "2026-01-15T10:00:00Z", "level": "error", "service": "api", "msg": "boom"}',
+            '{"level": "info", "message": "retrying after ERROR from upstream"}',
+            '{"level": "warn", "message": "disk at 90 percent"}',
+        ]
+    )
+    events = parse_events(log)
+    assert [(e.line_number, e.level, e.service) for e in events] == [
+        (1, "ERROR", "api"),
+        (3, "WARNING", None),
+    ]
+    assert events[0].timestamp == "2026-01-15T10:00:00Z"
+
+
+@pytest.mark.parametrize("line", ["{not json} ERROR boom", '{"msg": "ERROR boom"}'])
+def test_lines_that_are_not_usable_json_are_read_as_text(line):
+    [event] = parse_events(line)
+    assert event.level == "ERROR"
+
+
+def test_private_values_hidden_by_json_escapes_are_masked():
+    line = '{"level": "ERROR", "message": "login failed for jane\u0040example.com"}'
+    clean, _ = redact(line)
+    [event] = parse_events(clean)
+    assert "jane@example.com" not in event.message
+
+
+def test_services_are_grouped_apart_and_times_are_kept():
+    log = (
+        "2026-01-15T10:00:00Z ERROR [api] timeout\n"
+        "2026-01-15T10:00:05Z ERROR [web] timeout\n"
+        "2026-01-15T10:00:09Z ERROR [api] timeout"
+    )
+    api, web = group_incidents(parse_events(log))
+    assert (api.service, api.count, web.service) == ("api", 2, "web")
+    assert (api.first_seen, api.last_seen) == ("2026-01-15T10:00:00Z", "2026-01-15T10:00:09Z")
